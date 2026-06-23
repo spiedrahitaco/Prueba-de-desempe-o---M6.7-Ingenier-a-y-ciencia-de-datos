@@ -73,9 +73,25 @@ def process_and_load_data(**context):
     # 4. Construir Dimensión de Productos (Tomamos la descripción más reciente o la primera no nula)
     print("Construyendo dim_products...")
     df_valid['description'] = df_valid['description'].astype(str).str.upper().str.strip()
-    # Para la categoría, usamos una estática por ahora o inferimos
     dim_products = df_valid[['stock_code', 'description']].dropna().drop_duplicates(subset=['stock_code'], keep='first').copy()
-    dim_products['category'] = 'General' # Placeholder as FastAPI is optional
+    
+    # Integración con la API de Productos (FastAPI)
+    import requests
+    print("Obteniendo categorías desde Product API...")
+    try:
+        # Preparamos el payload en lotes
+        payload = dim_products[['stock_code', 'description']].to_dict(orient='records')
+        response = requests.post("http://product-api:8000/categories/batch", json=payload, timeout=30)
+        response.raise_for_status()
+        categories_df = pd.DataFrame(response.json())
+        dim_products = pd.merge(dim_products, categories_df, on='stock_code', how='left')
+        dim_products['category'] = dim_products['category'].fillna('General')
+    except Exception as e:
+        print(f"Advertencia: Falló conexión a API, usando categoría por defecto. Error: {e}")
+        dim_products['category'] = 'General'
+        
+    # Renombrar stock_code a product_code para que coincida con base de datos
+    dim_products.rename(columns={'stock_code': 'product_code'}, inplace=True)
     
     # 5. Hechos de Ventas y Devoluciones
     df_sales = df_valid[df_valid['quantity'] > 0].copy()
@@ -124,14 +140,14 @@ def process_and_load_data(**context):
         
         print("Insertando fact_sales...")
         cols_sales = ['invoice_no', 'stock_code', 'customer_id', 'invoice_date', 'quantity', 'unit_price', 'country', 'gross_revenue']
-        df_sales[cols_sales].rename(columns={'invoice_date': 'sale_date'}).to_sql('fact_sales', conn, if_exists='append', index=False)
+        df_sales[cols_sales].rename(columns={'invoice_date': 'sale_date', 'stock_code': 'product_code'}).to_sql('fact_sales', conn, if_exists='append', index=False)
         
         print("Insertando fact_returns...")
         cols_returns = ['invoice_no', 'stock_code', 'customer_id', 'invoice_date', 'quantity', 'unit_price', 'country', 'return_amount']
-        df_returns[cols_returns].rename(columns={'invoice_date': 'return_date'}).to_sql('fact_returns', conn, if_exists='append', index=False)
+        df_returns[cols_returns].rename(columns={'invoice_date': 'return_date', 'stock_code': 'product_code'}).to_sql('fact_returns', conn, if_exists='append', index=False)
         
         print("Insertando fact_daily_product_revenue...")
-        df_daily_revenue.to_sql('fact_daily_product_revenue', conn, if_exists='append', index=False)
+        df_daily_revenue.rename(columns={'stock_code': 'product_code'}).to_sql('fact_daily_product_revenue', conn, if_exists='append', index=False)
         
     print("Proceso finalizado exitosamente.")
 
