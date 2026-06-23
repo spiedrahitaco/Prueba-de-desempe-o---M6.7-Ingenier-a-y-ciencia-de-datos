@@ -26,6 +26,11 @@ x-airflow-common:
       condition: service_healthy
 
 services:
+  product-api:
+    build: ./api
+    ports:
+      - "8000:8000"
+
   postgres:
     image: postgres:13
     environment:
