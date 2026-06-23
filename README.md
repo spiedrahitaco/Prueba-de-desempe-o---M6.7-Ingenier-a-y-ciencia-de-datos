@@ -1,83 +1,96 @@
-# Pipeline ETL con Apache Airflow y PostgreSQL para DataMart S.A.S.
+# DataMart S.A.S. ETL Pipeline
 
-Este repositorio contiene la solución a la prueba técnica para implementar un Data Warehouse y un Pipeline ETL usando Apache Airflow, Docker y PostgreSQL.
+Welcome to the DataMart ETL Pipeline repository! This project implements a comprehensive Data Warehouse architecture and an automated ETL (Extract, Transform, Load) pipeline using **Apache Airflow**, **Docker**, **PostgreSQL**, and **FastAPI**.
 
-## Requisitos Previos
+## Architecture Overview
 
-* **Docker** y **Docker Compose** instalados en tu máquina.
-* **Archivos Raw**: Antes de iniciar, asegúrate de haber colocado los archivos `data.csv` y `online_retail_II.xlsx` dentro de la carpeta `data/raw/` de este proyecto.
+This project is fully containerized and consists of several interconnected components. We use a remote PostgreSQL database as the target Data Warehouse and local Docker containers for orchestration and metadata management.
 
-## Estructura del Proyecto
+```mermaid
+graph TD
+    subgraph Local Docker Environment
+        A[Airflow Webserver / Scheduler]
+        B[Airflow Metadata DB - Postgres]
+        E[Product API - FastAPI]
+    end
+    
+    subgraph External Systems
+        C[(Remote Data Warehouse - Postgres 15.204.173.204:6432)]
+    end
+    
+    D[Raw Data Files - CSV / Excel] -->|Extracted by| A
+    A -->|Read/Write Metadata| B
+    A -->|Fetch Product Categories| E
+    A -->|Load Transformed Data| C
+```
+
+## Prerequisites
+
+- **Docker** and **Docker Compose** must be installed.
+- **Raw Data Files**: Ensure `data.csv` and `online_retail_II.xlsx` are placed in the `data/raw/` directory.
+
+## Project Structure
 
 ```text
 .
-├── dags/                  # Código del DAG de Airflow (etl_datamart_dag.py)
+├── api/                   # FastAPI service for product category inference
+├── dags/                  # Airflow DAGs (etl_datamart_dag.py)
 ├── data/
-│   └── raw/               # (Aquí deben ir los archivos CSV/XLSX)
-├── docs/                  # Documentación de decisiones técnicas
-├── logs/                  # Logs generados por Airflow
-├── plugins/               # Plugins de Airflow (vacío por defecto)
-├── scratch/               # Scripts de prueba temporales
-├── sql/                   # Scripts DDL y consultas de negocio
-├── .env.example           # Variables de entorno de ejemplo
-├── docker-compose.yml     # Orquestación de contenedores
-├── Dockerfile             # Imagen personalizada de Airflow con dependencias
-└── requirements.txt       # Dependencias de Python (pandas, openpyxl, etc.)
+│   └── raw/               # Drop your CSV and Excel files here
+├── docs/                  # Technical decisions documentation
+├── sql/                   # DDL scripts and business queries
+├── docker-compose.yml     # Docker services definition
+├── Dockerfile             # Custom Airflow image build file
+└── requirements.txt       # Python dependencies (Airflow environment)
 ```
 
-## Instrucciones de Ejecución
+## Setup & Execution Instructions
 
-Sigue estos pasos para levantar el entorno completo y ejecutar el pipeline desde cero.
+### Step 1: Environment Variables Setup
 
-### Paso 1: Configurar Variables de Entorno
-
-Copia el archivo de ejemplo para crear tu archivo `.env` local:
+Copy the example environment file to create your local configuration:
 ```bash
 cp .env.example .env
 ```
-Asegúrate de que dentro del archivo `.env` estén configuradas tus credenciales. El entorno viene preparado para conectar al Data Warehouse en la base de datos remota (`15.204.173.204:6432`). 
-*NOTA: Si la contraseña tiene caracteres especiales como `*`, asegúrate de usar su código URL (`%2A`) en la cadena de conexión.*
+Ensure your credentials for the **Remote Data Warehouse (`15.204.173.204:6432`)** are correctly set inside `.env`.
+> [!WARNING]
+> If your password contains special characters (like `*`), make sure to URL-encode them (e.g., `%2A`) in the `AIRFLOW_CONN_DW_POSTGRES` connection string.
 
-### Paso 2: Levantar el Entorno Docker
+### Step 2: Launch Docker Services
 
-Abre tu terminal en la raíz del proyecto y ejecuta:
-
+From the root directory, start the containers in detached mode:
 ```bash
 docker-compose up -d --build
 ```
 
-Esto iniciará los siguientes servicios:
-1. `postgres`: Base de datos local exclusiva para metadatos de Airflow.
-2. `airflow-init`: Contenedor efímero que inicializa la DB de metadatos, crea un usuario administrador (`admin`/`admin`) y carga automáticamente las Conexiones y Variables.
-3. `airflow-webserver`: La UI de Airflow (disponible en http://localhost:8080).
-4. `airflow-scheduler`: El orquestador que ejecuta las tareas.
+This will spin up:
+1. `postgres`: Local DB for Airflow metadata.
+2. `airflow-init`: Initialization script for Airflow setup.
+3. `airflow-webserver` & `airflow-scheduler`: Airflow UI and task orchestrator.
+4. `product-api`: The new internal FastAPI service that infers categories based on product descriptions.
 
-Espera un par de minutos a que todos los contenedores reporten "healthy". Puedes verificarlo ejecutando `docker-compose ps`.
+Wait a couple of minutes until all containers report as "healthy" (`docker-compose ps`).
 
-### Paso 3: Validar Conexiones y Variables en Airflow
+### Step 3: Verify Connections in Airflow
 
-1. Ingresa a **http://localhost:8080** desde tu navegador.
-2. Inicia sesión con:
-   * **Username:** admin
-   * **Password:** admin
-3. En el menú superior, ve a **Admin -> Connections**.
-   Verás una conexión llamada `DW_POSTGRES`. Esta conexión apunta al Data Warehouse remoto.
-4. Ve a **Admin -> Variables**.
-   Verás las variables `RAW_DATA_PATH` y `TARGET_SCHEMA`.
+1. Open your browser and navigate to **http://localhost:8080**.
+2. Log in using the credentials configured in `.env` (default: `admin` / `admin`).
+3. Navigate to **Admin -> Connections** and verify that `DW_POSTGRES` exists.
+4. Navigate to **Admin -> Variables** and check that `RAW_DATA_PATH` is loaded.
 
-*(La inicialización carga esto automáticamente a través de las variables de entorno en el `docker-compose.yml` (`AIRFLOW_CONN_DW_POSTGRES` y `AIRFLOW_VAR_`))*
+### Step 4: Trigger the ETL Pipeline
 
-### Paso 4: Ejecutar el DAG
+1. In the Airflow UI (**DAGs** section), locate `etl_datamart_daily`.
+2. Unpause the DAG by clicking the toggle switch on the left.
+3. Click the **Play** (▶️) button under "Actions" and select **Trigger DAG**.
+4. The task `process_and_load_data` will extract data, query the `product-api` for categories, transform everything, and load it into the remote Data Warehouse.
 
-1. En la página principal de Airflow (sección **DAGs**), busca `etl_datamart_daily`.
-2. Verás que está pausado. Haz clic en el **"switch" (botón de encendido)** a la izquierda del nombre para activarlo.
-3. Haz clic en el botón de "Play" (▶️) en la columna "Actions" y selecciona **Trigger DAG**.
-4. Puedes hacer clic en el DAG y luego en la pestaña **Graph** o **Grid** para ver el progreso de la tarea `process_and_load_data`. Al finalizar, se pondrá en verde.
+### Step 5: Data Verification
 
-### Paso 5: Verificar que los datos llegaron al Data Warehouse
+Once the pipeline completes successfully, connect to the remote PostgreSQL DB at `15.204.173.204:6432` using your preferred SQL client (e.g., DBeaver).
+You can run the queries found in `sql/consultas_negocio.sql` to verify the insights generated in the fact and dimension tables.
 
-Una vez finalizado el DAG exitosamente, puedes conectarte directamente a la base de datos PostgreSQL destino (`15.204.173.204:6432`) utilizando cualquier cliente (ej. DBeaver o pgAdmin) y ejecutar las consultas de negocio disponibles en la carpeta `sql/consultas_negocio.sql` para comprobar que las tablas `dim_products`, `fact_sales`, `fact_returns` y `fact_daily_product_revenue` están llenas de datos válidos y consistentes.
+## The FastAPI Product Service (New Feature)
 
-## Documentación Adicional
-
-Por favor, revisa la carpeta `docs/decisiones_tecnicas.md` para conocer el proceso de pensamiento sobre el modelado y la solución de casos ambiguos (ej. registros sin Customer ID o solapamiento de fechas).
+We have extended the original architecture to include an internal Product API built with FastAPI. 
+Instead of relying on a hardcoded "General" category or purely static logic inside the DAG, the ETL pipeline now batches product data and requests inferred categories dynamically from `http://product-api:8000/categories/batch`. This demonstrates microservice integration within the Airflow workflow.
