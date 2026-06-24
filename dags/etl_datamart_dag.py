@@ -199,7 +199,7 @@ def transform_and_validate(**context):
 
     # --- STEP 2: Standardize dates to UTC ---
     # Business rule: all date fields must be in UTC before loading to DW
-    df_all['invoice_date'] = pd.to_datetime(df_all['invoice_date']).dt.tz_localize(None).dt.tz_localize('UTC')
+    df_all['invoice_date'] = pd.to_datetime(df_all['invoice_date'], format='mixed').dt.tz_localize(None).dt.tz_localize('UTC')
 
     # --- STEP 3: Handle missing customer_id ---
     # Decision: preserve as 'UNKNOWN'. Anonymous transactions are real revenue.
