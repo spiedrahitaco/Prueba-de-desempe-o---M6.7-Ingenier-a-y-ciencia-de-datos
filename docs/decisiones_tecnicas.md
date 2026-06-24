@@ -13,6 +13,57 @@ Se implementó un diseño híbrido tipo estrella (Star Schema) enfocado en la fl
 * **`fact_daily_product_revenue`**: Una tabla agregada que pre-calcula el revenue bruto y el revenue de devoluciones por fecha y producto. Esto responde directamente al requisito de *calcular y almacenar el revenue bruto y neto* y facilita reportes rápidos.
 * **`rejected_records`**: Una tabla de auditoría para guardar todos los registros que incumplen reglas de calidad básicas (ej. precio unitario menor o igual a 0).
 
+### Diagrama Entidad-Relación (ERD) del Modelo en Estrella
+
+```mermaid
+erDiagram
+    dim_products {
+        string product_code PK
+        string description
+        string category
+    }
+    fact_sales {
+        int id PK
+        string invoice_no
+        string product_code FK
+        string customer_id
+        timestamp sale_date
+        int quantity
+        numeric unit_price
+        string country
+        numeric gross_revenue
+    }
+    fact_returns {
+        int id PK
+        string invoice_no
+        string product_code FK
+        string customer_id
+        timestamp return_date
+        int quantity
+        numeric unit_price
+        string country
+        numeric return_amount
+    }
+    fact_daily_product_revenue {
+        int id PK
+        date sale_date
+        string product_code FK
+        numeric gross_revenue
+        numeric return_amount
+        numeric net_revenue
+    }
+    rejected_records {
+        int id PK
+        string source_file
+        string rejection_reason
+        string original_data
+        timestamp created_at
+    }
+    dim_products ||--o{ fact_sales : "tiene"
+    dim_products ||--o{ fact_returns : "tiene"
+    dim_products ||--o{ fact_daily_product_revenue : "tiene"
+```
+
 ## 2. Resolución de Casos Ambiguos
 
 1. **Transacciones sin Customer ID:**
